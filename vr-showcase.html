@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orrery Hall – VR showcase</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0e1c;overflow:hidden;font-family:Georgia,"Times New Roman",serif;color:#ece9ff}
+  canvas{display:block}
+  #ui{position:fixed;left:28px;bottom:28px;max-width:360px;line-height:1.45}
+  h1{font-size:28px;font-weight:400;margin:0 0 6px;letter-spacing:.01em}
+  #msg{margin:0 0 14px;font-size:15px;color:#b9b4dc}
+  button{font:inherit;font-size:17px;color:#0b0e1c;background:#4ff0d2;border:0;border-radius:999px;padding:10px 26px;cursor:pointer}
+  button:hover{background:#8ff7e3}
+  button:focus-visible{outline:3px solid #ff4fa3;outline-offset:3px}
+  button[disabled]{background:#3a3f5c;color:#8a8fb0;cursor:default}
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>Orrery Hall</h1>
+  <p id="msg">Checking for a VR headset…</p>
+  <button id="enter" disabled>Enter VR</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  const msg = document.getElementById('msg'), btn = document.getElementById('enter');
+
+  // ---------- renderer / scene ----------
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.xr.enabled = true;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0e1c);
+  scene.fog = new THREE.Fog(0x0b0e1c, 12, 45);
+
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 100);
+  const dolly = new THREE.Group();          // moving this moves the player
+  dolly.add(camera);
+  camera.position.y = 1.6;                  // desktop eye height (VR overrides with real height)
+  scene.add(dolly);
+
+  scene.add(new THREE.HemisphereLight(0x9aa6ff, 0x1a1030, 0.7));
+  const pink = new THREE.PointLight(0xff4fa3, 1.2, 14); pink.position.set(-3, 3, 2);
+  const cyan = new THREE.PointLight(0x4ff0d2, 1.2, 14); cyan.position.set(3, 3, -2);
+  scene.add(pink, cyan);
+
+  // ---------- hall: floor, rings, stars ----------
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 64),
+    new THREE.MeshStandardMaterial({ color: 0x141a35, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  [2.2, 4.2, 6.2, 8.6].forEach((r, i) => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.03, 96),
+      new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff4fa3 : 0x4ff0d2, transparent: true, opacity: 0.55 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.005; scene.add(ring);
+  });
+
+  const starPos = [];
+  for (let i = 0; i < 1800; i++) {
+    const u = Math.random() * 2 - 1, t = Math.random() * Math.PI * 2, r = 30 + Math.random() * 20;
+    const s = Math.sqrt(1 - u * u);
+    starPos.push(r * s * Math.cos(t), Math.abs(r * u) * 0.8 + 1, r * s * Math.sin(t));
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.18, fog: false }));
+  scene.add(stars);
+
+  // ---------- exhibits ----------
+  const defs = [
+    { name: 'Trefoil knot',  note: 'A closed loop that cannot be untied.', color: 0xff4fa3, geo: new THREE.TorusKnotGeometry(0.3, 0.09, 160, 20) },
+    { name: 'Icosphere',     note: 'Twenty faces, subdivided once.',       color: 0x4ff0d2, geo: new THREE.IcosahedronGeometry(0.4, 1) },
+    { name: 'Octahedron',    note: 'Eight triangles, six corners.',        color: 0xffb347, geo: new THREE.OctahedronGeometry(0.45) },
+    { name: 'Torus',         note: 'A doughnut, topologically speaking.',  color: 0x8f7bff, geo: new THREE.TorusGeometry(0.32, 0.11, 24, 56) },
+    { name: 'Dodecahedron',  note: 'Twelve pentagons.',                    color: 0x7bd96b, geo: new THREE.DodecahedronGeometry(0.4) },
+  ];
+  const pedMat = new THREE.MeshStandardMaterial({ color: 0xe9e6ff, roughness: 0.5 });
+  const exhibits = [], pickables = [];
+
+  defs.forEach((d, i) => {
+    const a = (i / defs.length) * Math.PI * 2;
+    const g = new THREE.Group();
+    g.position.set(Math.sin(a) * 3.4, 0, -Math.cos(a) * 3.4);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 0.9, 32), pedMat);
+    ped.position.y = 0.45; g.add(ped);
+    const mat = new THREE.MeshStandardMaterial({ color: d.color, roughness: 0.3, metalness: 0.35, emissive: d.color, emissiveIntensity: 0.08 });
+    const mesh = new THREE.Mesh(d.geo, mat);
+    mesh.position.y = 1.45; g.add(mesh);
+    mesh.userData = { def: d, mode: 0, base: 1, target: 1 };
+    scene.add(g); exhibits.push(mesh); pickables.push(mesh);
+  });
+
+  // ---------- floating label ----------
+  const cv = document.createElement('canvas'); cv.width = 768; cv.height = 192;
+  const ctx = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, fog: false }));
+  label.renderOrder = 10; label.visible = false; scene.add(label);
+  let labelFor = null;
+  function drawLabel(d, mode) {
+    ctx.clearRect(0, 0, 768, 192);
+    ctx.fillStyle = 'rgba(11,14,28,.88)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(0, 0, 768, 192, 28) : ctx.rect(0, 0, 768, 192); ctx.fill();
+    ctx.fillStyle = '#ece9ff'; ctx.font = '56px Georgia, serif'; ctx.fillText(d.name, 36, 78);
+    ctx.fillStyle = '#b9b4dc'; ctx.font = '32px Georgia, serif'; ctx.fillText(d.note, 36, 126);
+    ctx.fillStyle = '#4ff0d2'; ctx.fillText('Trigger / click: ' + ['solid', 'wireframe', 'glow'][(mode + 1) % 3], 36, 166);
+    tex.needsUpdate = true;
+  }
+
+  // ---------- input: controllers + mouse ----------
+  const ray = new THREE.Raycaster(), tmp = new THREE.Matrix4();
+  const controllers = [0, 1].map(i => {
+    const c = renderer.xr.getController(i);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -4)]),
+      new THREE.LineBasicMaterial({ color: 0x4ff0d2 }));
+    c.add(line); c.userData.line = line;
+    c.addEventListener('selectstart', () => cycle(hoverOf(c)));
+    dolly.add(c); return c;
+  });
+  function hoverOf(c) {
+    tmp.identity().extractRotation(c.matrixWorld);
+    ray.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    ray.ray.direction.set(0, 0, -1).applyMatrix4(tmp);
+    return ray.intersectObjects(pickables)[0]?.object || null;
+  }
+  function cycle(m) {
+    if (!m) return;
+    const u = m.userData; u.mode = (u.mode + 1) % 3;
+    m.material.wireframe = u.mode === 1;
+    m.material.emissiveIntensity = u.mode === 2 ? 0.9 : 0.08;
+    labelFor = null;
+  }
+
+  // desktop preview: drag to look, click to toggle
+  let yaw = 0, pitch = 0, drag = false, moved = 0;
+  const mouse = new THREE.Vector2(0, 0);
+  addEventListener('pointerdown', e => { if (e.target === renderer.domElement) { drag = true; moved = 0; } });
+  addEventListener('pointerup', e => { drag = false; if (moved < 4 && e.target === renderer.domElement) cycle(deskHover()); });
+  addEventListener('pointermove', e => {
+    mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    if (drag) { yaw -= e.movementX * 0.004; pitch = Math.max(-1.2, Math.min(1.2, pitch - e.movementY * 0.004)); moved += Math.abs(e.movementX) + Math.abs(e.movementY); }
+  });
+  function deskHover() { ray.setFromCamera(mouse, camera); return ray.intersectObjects(pickables)[0]?.object || null; }
+
+  // ---------- VR locomotion: left stick moves, right stick snap-turns ----------
+  const fwd = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  let snapReady = true;
+  function locomote(dt) {
+    const s = renderer.xr.getSession(); if (!s) return;
+    const head = renderer.xr.getCamera(camera);
+    head.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); side.crossVectors(fwd, up);
+    for (const src of s.inputSources) {
+      const gp = src.gamepad; if (!gp) continue;
+      const x = gp.axes[2] ?? gp.axes[0] ?? 0, y = gp.axes[3] ?? gp.axes[1] ?? 0;
+      if (src.handedness === 'left') {
+        if (Math.hypot(x, y) > 0.15) {
+          dolly.position.addScaledVector(fwd, -y * 2.2 * dt).addScaledVector(side, x * 2.2 * dt);
+          const r = Math.hypot(dolly.position.x, dolly.position.z);
+          if (r > 8) dolly.position.multiplyScalar(8 / r);
+        }
+      } else if (src.handedness === 'right') {
+        if (Math.abs(x) > 0.7 && snapReady) { dolly.rotation.y -= Math.sign(x) * Math.PI / 6; snapReady = false; }
+        else if (Math.abs(x) < 0.3) snapReady = true;
+      }
+    }
+  }
+
+  // ---------- loop ----------
+  const clock = new THREE.Clock(), look = new THREE.Vector3();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    const inVR = renderer.xr.isPresenting;
+
+    if (!inVR) { camera.rotation.set(pitch, yaw, 0, 'YXZ'); }
+    else locomote(dt);
+
+    // find hover
+    let hit = null;
+    if (inVR) { for (const c of controllers) { const h = hoverOf(c); c.userData.line.material.color.set(h ? 0xff4fa3 : 0x4ff0d2); hit = hit || h; } }
+    else hit = deskHover();
+
+    exhibits.forEach((m, i) => {
+      m.rotation.y += dt * (0.4 + i * 0.07);
+      m.rotation.x = Math.sin(t * 0.5 + i) * 0.15;
+      m.position.y = 1.45 + Math.sin(t * 0.9 + i * 1.3) * 0.06;
+      m.userData.target = m === hit ? 1.18 : 1;
+      m.userData.base += (m.userData.target - m.userData.base) * Math.min(1, dt * 8);
+      m.scale.setScalar(m.userData.base);
+    });
+
+    if (hit && hit !== labelFor) { drawLabel(hit.userData.def, hit.userData.mode); labelFor = hit; }
+    if (!hit) labelFor = null;
+    label.visible = !!hit;
+    if (hit) {
+      hit.getWorldPosition(label.position); label.position.y += 0.75;
+      camera.getWorldPosition(look); label.lookAt(look);
+    }
+    stars.rotation.y += dt * 0.005;
+    renderer.render(scene, camera);
+  });
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  // ---------- enter VR ----------
+  async function enterVR() {
+    try {
+      const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+      renderer.xr.setReferenceSpaceType('local-floor');
+      await renderer.xr.setSession(s);
+      camera.position.y = 0;
+      s.addEventListener('end', () => { camera.position.y = 1.6; ui(true); });
+      ui(false);
+    } catch (e) { msg.textContent = 'Could not start VR: ' + e.message; }
+  }
+  function ui(show) { document.getElementById('ui').style.display = show ? '' : 'none'; }
+
+  if (navigator.xr) {
+    navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+      if (ok) { msg.textContent = 'Headset found. Drag and click work here too, for a desktop preview.'; btn.disabled = false; btn.onclick = enterVR; }
+      else msg.textContent = 'No VR runtime detected. Start SteamVR (or OpenXR) and reload. Drag to look, click an exhibit to change it.';
+    });
+  } else {
+    msg.textContent = 'WebXR is unavailable in this browser or context. Serve the file over localhost or https. Drag to look, click an exhibit to change it.';
+  }
+})();
+</script>
+</body>
+</html>
